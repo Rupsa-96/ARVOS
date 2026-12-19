@@ -3732,14 +3732,18 @@ def launch_app():
     """
     Launch an application by name or explicit path.
     Body: {"name": "discord"} or {"path": "C:\\...\\discord.exe"}
-    Returns success only after the OS process was confirmed to start.
-    Never opens File Explorer or the installation folder.
+
+    On Windows: attempts to actually start the process.
+    On Linux/cloud (Render): returns open_url for web/protocol apps so the
+    frontend can open them in the browser; returns a clear 'desktop_only'
+    flag for exe-only apps so the UI can show a helpful message.
     """
     data         = request.get_json() or {}
     app_name     = data.get("name", "").strip()
     explicit_path = data.get("path", "").strip()
     extra_args   = data.get("args", [])
 
+    IS_WINDOWS = platform.system() == "Windows"
     CONSOLE_APPS = {"cmd", "powershell", "pwsh", "wsl"}
 
     def _ok(result: dict):
@@ -3753,6 +3757,84 @@ def launch_app():
         return jsonify(result)
 
     try:
+        # ── Non-Windows (Render/Linux): resolve and return URL for browser ─
+        if not IS_WINDOWS:
+            if explicit_path:
+                return jsonify({
+                    "error": "App launch via file path is only supported when the backend runs on Windows.",
+                    "desktop_only": True,
+                }), 422
+
+            if not app_name:
+                return jsonify({"error": "Provide name or path"}), 400
+
+            target, kind, _ = find_app_executable(app_name)
+
+            # Web and protocol apps: return the URL so the frontend opens it
+            if kind == "web":
+                return _ok({"success": True, "launched": app_name, "kind": "web",
+                             "open_url": target, "desktop_only": False})
+
+            if kind == "protocol":
+                # Convert known store/app protocols to web URLs where possible
+                PROTOCOL_TO_WEB = {
+                    "ms-windows-store:": "https://apps.microsoft.com",
+                    "spotify:":          "https://open.spotify.com",
+                    "whatsapp:":         "https://web.whatsapp.com",
+                    "xbox:":             "https://www.xbox.com",
+                    "ms-photos:":        None,  # desktop-only
+                    "netflix:":          "https://www.netflix.com",
+                    "tg:":               "https://web.telegram.org",
+                    "linkedin:":         "https://www.linkedin.com",
+                }
+                web_url = None
+                for proto, url in PROTOCOL_TO_WEB.items():
+                    if target.startswith(proto):
+                        web_url = url
+                        break
+                # Also check WEB_APPS table
+                norm = _normalise(app_name)
+                if not web_url and norm in WEB_APPS:
+                    web_url = WEB_APPS[norm]
+                if web_url:
+                    return _ok({"success": True, "launched": app_name, "kind": "web",
+                                 "open_url": web_url, "desktop_only": False})
+                return jsonify({
+                    "error": f"'{app_name}' can only be launched on Windows.",
+                    "desktop_only": True,
+                }), 422
+
+            if kind == "uwp":
+                # UWP apps: check WEB_APPS for a web equivalent
+                norm = _normalise(app_name)
+                if norm in WEB_APPS:
+                    return _ok({"success": True, "launched": app_name, "kind": "web",
+                                 "open_url": WEB_APPS[norm], "desktop_only": False})
+                return jsonify({
+                    "error": f"'{app_name}' is a Windows Store app and can only be launched on Windows.",
+                    "desktop_only": True,
+                }), 422
+
+            if kind == "exe":
+                return jsonify({
+                    "error": f"'{app_name}' is a desktop application and can only be launched when the backend runs on Windows.",
+                    "desktop_only": True,
+                }), 422
+
+            # App not found — still check WEB_APPS as last resort
+            norm = _normalise(app_name)
+            if norm in WEB_APPS:
+                return _ok({"success": True, "launched": app_name, "kind": "web",
+                             "open_url": WEB_APPS[norm], "desktop_only": False})
+
+            return jsonify({
+                "error": f"Application '{app_name}' not found.",
+                "suggestion": "Search for it to find the official download link.",
+                "desktop_only": True,
+            }), 404
+
+        # ── Windows path (original logic below) ───────────────────────────
+
         # ── Explicit path ─────────────────────────────────────────────────
         if explicit_path:
             if not os.path.isfile(explicit_path):

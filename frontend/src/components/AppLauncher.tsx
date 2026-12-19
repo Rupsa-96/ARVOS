@@ -144,6 +144,36 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
         body: JSON.stringify({ name: app.launchName }),
       })
       const data = await res.json()
+
+      // Cloud/Linux backend: open web equivalent in browser
+      if (data.open_url) {
+        window.open(data.open_url, '_blank', 'noopener,noreferrer')
+        addNotification(`✅ ${app.name} opened in browser`)
+        setAppStatuses(prev => ({ ...prev, [app.id]: 'success' }))
+        setRecentApps(prev => [app.id, ...prev.filter(id => id !== app.id)].slice(0, 6))
+        return
+      }
+
+      // Desktop-only app on a cloud deployment
+      if (data.desktop_only) {
+        addNotification(`ℹ️ ${app.name} can only be launched when ARVOS runs on your Windows PC`)
+        setAppStatuses(prev => ({ ...prev, [app.id]: 'not_found' }))
+        // Still try to find a download/web link
+        try {
+          const sres = await fetch(`${API_BASE}/api/apps/search`, {
+            method: 'POST',
+            headers: authHeaders({ 'Content-Type': 'application/json' }),
+            body: JSON.stringify({ query: app.name }),
+          })
+          if (sres.ok) {
+            const sdata = await sres.json()
+            const miss = (sdata.results as SearchResult[]).find(r => r.official_url)
+            if (miss) setConfirmDownload(miss)
+          }
+        } catch { /* ignore */ }
+        return
+      }
+
       if (res.ok && data.success) {
         addNotification(`✅ ${app.name} launched successfully`)
         setAppStatuses(prev => ({ ...prev, [app.id]: 'success' }))
@@ -191,7 +221,13 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
         body: JSON.stringify({ name: result.launch_key }),
       })
       const data = await res.json()
-      if (res.ok && data.success) {
+      // Cloud: open web equivalent in browser
+      if (data.open_url) {
+        window.open(data.open_url, '_blank', 'noopener,noreferrer')
+        addNotification(`✅ ${result.name} opened in browser`)
+      } else if (data.desktop_only) {
+        addNotification(`ℹ️ ${result.name} requires running ARVOS on your Windows PC`)
+      } else if (res.ok && data.success) {
         addNotification(`✅ ${result.name} launched successfully`)
       } else if (res.status === 404) {
         addNotification(`❌ ${result.name} not found on this system`)
