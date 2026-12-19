@@ -1,17 +1,25 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  experimental: {
-    appDir: true,
-  },
+  // output: 'export' enables a fully static build (HTML/CSS/JS only)
+  // which Render can serve as a Static Site — no Node server needed.
+  output: 'export',
+
+  // Required for static export: disable the built-in image optimisation
+  // server (it needs a running Node process). Images still work; they just
+  // won't be auto-resized on the fly.
   images: {
+    unoptimized: true,
     domains: ['localhost'],
   },
+
+  // Forward the backend URL into the client bundle at build time.
+  // On Render, set NEXT_PUBLIC_API_URL to your backend Web Service URL.
   env: {
-    CUSTOM_KEY: process.env.CUSTOM_KEY || '',
+    NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000',
   },
+
   webpack: (config, { isServer }) => {
     if (!isServer) {
-      // face-api.js depends on node-only packages — tell webpack to ignore them in browser builds
       config.resolve = config.resolve || {}
       config.resolve.fallback = config.resolve.fallback || {}
       config.resolve.fallback.fs = false
@@ -24,11 +32,8 @@ const nextConfig = {
       config.resolve.fallback.url = false
     }
     if (isServer) {
-      // Mark face-api.js as external on server (it's dynamically imported in browser only)
       config.externals = config.externals || []
-      config.externals.push({
-        'face-api.js': 'commonjs face-api.js',
-      })
+      config.externals.push({ 'face-api.js': 'commonjs face-api.js' })
     }
     return config
   },

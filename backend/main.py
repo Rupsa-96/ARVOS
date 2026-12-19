@@ -33,7 +33,17 @@ logger.info(f"[ARVOS] Cloudflare FLUX: {'ENABLED' if _cf_ok else 'DISABLED (CF_A
 logger.info(f"[ARVOS] Stability AI:    {'ENABLED' if _stab_ok else 'DISABLED (STABILITY_API_KEY not set)'}")
 
 app = Flask(__name__)
-CORS(app, origins=[os.getenv('FRONTEND_URL', 'http://localhost:3000'), 'http://127.0.0.1:3000'], supports_credentials=True)
+# CORS: allow both the local dev URL and the production Render frontend URL.
+# Set FRONTEND_URL env var on Render to your deployed frontend's https:// URL.
+_allowed_origins = [
+    os.getenv('FRONTEND_URL', 'http://localhost:3000'),
+    'http://127.0.0.1:3000',
+]
+# Support multiple origins in FRONTEND_URL separated by commas (e.g. for Render preview URLs)
+_extra = os.getenv('EXTRA_FRONTEND_URLS', '')
+if _extra:
+    _allowed_origins += [u.strip() for u in _extra.split(',') if u.strip()]
+CORS(app, origins=_allowed_origins, supports_credentials=True)
 
 # ── Universal activity recording ────────────────────────────────
 # Every significant API operation (success AND failure) is written to
@@ -2670,8 +2680,14 @@ def open_local_file():
 # ─────────────────────────────────────────────────────────────────
 
 import re as _re
-import winreg as _winreg
 import json as _json
+# winreg is Windows-only; guard so the backend starts on Linux (Render)
+try:
+    import winreg as _winreg
+    _WINREG_AVAILABLE = True
+except ImportError:
+    _winreg = None          # type: ignore[assignment]
+    _WINREG_AVAILABLE = False
 
 # ── Start Menu shortcut cache ──────────────────────────────────────────────────
 # Populated once per process, refreshed every 10 minutes so app-update changes
@@ -2997,6 +3013,8 @@ APP_CATALOGUE = {
 
 def _get_installed_win32_apps() -> list:
     """Return list of dicts {name, name_lower, location, launch_exe} for all Win32 installed apps."""
+    if not _WINREG_AVAILABLE:
+        return []  # Non-Windows platform (e.g. Render Linux) — no registry
     apps, seen = [], set()
     hives = [
         (_winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
@@ -3129,6 +3147,8 @@ def _lookup_app_path(exe_name: str) -> str:
     'vlc' -> HKLM\\...\\App Paths\\vlc.exe -> full path.
     Returns '' when not registered.
     """
+    if not _WINREG_AVAILABLE:
+        return ""  # Non-Windows platform
     if not exe_name:
         return ""
     if not exe_name.lower().endswith(".exe"):
@@ -7024,7 +7044,7 @@ if __name__ == '__main__':
     # background so they are ready before the first search query arrives.
     threading.Thread(target=_populate_dynamic_tables, daemon=True).start()
 
-    app.run(host='0.0.0.0', port=5000, debug=False)
+    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=False)
 
     print("\n[INFO] New endpoints available:")
     print("   POST /api/apps/launch      — Launch OS applications")
@@ -7039,4 +7059,4 @@ if __name__ == '__main__':
     print("   GET  /api/youtube/search   — YouTube video search")
     print("   Frontend: http://localhost:5000/api/chat")
     print("=" * 60)
-    app.run(host='0.0.0.0', port=5000, debug=False)
+    app.run(host='0.0.0.0', port=int(os.environ.get('PORT', 5000)), debug=False)
