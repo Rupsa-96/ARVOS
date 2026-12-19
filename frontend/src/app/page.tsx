@@ -625,11 +625,30 @@ function VoiceAssistantPage({ addNotification }: { addNotification: (msg: string
 
       rec.onerror = (ev: any) => {
         const err: string = ev.error
-        if (err === 'no-speech' || err === 'aborted') return
+        if (err === 'aborted') return  // normal when we abort() it ourselves
+        if (err === 'no-speech') {
+          // Chrome fires this after ~8s silence — just restart silently
+          return
+        }
         if (err === 'not-allowed' || err === 'service-not-allowed') {
-          toast.error('Microphone access denied — allow it in browser settings.')
+          toast.error('Microphone access denied — click the 🔒 icon in your address bar and allow microphone.')
           e.active = false; setVs('idle'); stopVAD(); return
         }
+        if (err === 'network') {
+          // Chrome's speech service needs internet access to Google's servers
+          toast.error('Speech recognition needs internet access to Google\'s servers. Make sure you\'re online and not blocking speech.googleapis.com.')
+          e.active = false; setVs('idle'); stopVAD(); return
+        }
+        if (err === 'audio-capture') {
+          toast.error('No microphone found. Please connect a microphone and try again.')
+          e.active = false; setVs('idle'); stopVAD(); return
+        }
+        if (err === 'language-not-supported') {
+          toast.error('Speech recognition language not supported. Try switching to English.')
+          e.active = false; setVs('idle'); stopVAD(); return
+        }
+        // Any other error — show it so user knows what's happening
+        toast.error(`Speech recognition error: ${err}. Try refreshing the page.`)
         console.warn('rec.onerror:', err)
       }
 
@@ -676,6 +695,9 @@ function VoiceAssistantPage({ addNotification }: { addNotification: (msg: string
     e.active = true; e.restarts = 0; e.accumulated = ''
     setTranscript(''); setInterimText(''); setResponse(''); setSources([])
     setVs('listening')
+    // Start VAD immediately so audio animation responds right away,
+    // then start speech recognition (which also calls startVAD on onstart)
+    startVAD()
     if (voiceRecognition) {
       startRecFn()
     }
