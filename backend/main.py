@@ -535,9 +535,22 @@ def call_cloud_stream(messages: list, endpoint: str, api_key: str, model: str = 
     POSTs to {endpoint}/v1/chat/completions with SSE streaming.
     """
     url = endpoint.rstrip('/') + '/v1/chat/completions'
+    # Sanitize messages: Groq/OpenAI reject null/empty content and unknown roles
+    clean_messages = []
+    for m in messages:
+        role = m.get('role', '')
+        content = m.get('content') or ''
+        if role not in ('system', 'user', 'assistant'):
+            continue
+        if not str(content).strip():
+            continue
+        clean_messages.append({'role': role, 'content': str(content)})
+    if not clean_messages:
+        yield "[No messages to send to cloud LLM]"
+        return
     payload = {
         "model": model,
-        "messages": messages,
+        "messages": clean_messages,
         "stream": True,
     }
     headers = {
@@ -547,7 +560,14 @@ def call_cloud_stream(messages: list, endpoint: str, api_key: str, model: str = 
     try:
         with requests.post(url, json=payload, headers=headers, stream=True, timeout=120) as resp:
             if resp.status_code != 200:
-                yield f"[Cloud LLM error {resp.status_code}]"
+                # Log the actual error body so we can debug
+                try:
+                    err_body = resp.json()
+                    err_msg = err_body.get('error', {}).get('message', resp.text[:200])
+                except Exception:
+                    err_msg = resp.text[:200]
+                logger.error(f"Cloud LLM error {resp.status_code}: {err_msg}")
+                yield f"[Cloud LLM error {resp.status_code}: {err_msg}]"
                 return
             for line in resp.iter_lines():
                 if not line:
@@ -578,7 +598,7 @@ def call_cloud_stream(messages: list, endpoint: str, api_key: str, model: str = 
 # endpoint is configured by the user. Set GROQ_API_KEY in env to enable.
 _GROQ_ENDPOINT = "https://api.groq.com/openai"
 _GROQ_API_KEY  = os.getenv("GROQ_API_KEY", "")
-_GROQ_MODEL    = "llama3-8b-8192"
+_GROQ_MODEL    = "openai/gpt-oss-20b"
 
 def _ollama_is_online() -> bool:
     """Quick check — returns True if Ollama responds within 2 seconds."""
