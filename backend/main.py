@@ -1589,7 +1589,7 @@ _NEARBY_CACHE_TTL = 300  # 5 minutes
 _OVERPASS_ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
-    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
 ]
 
 # Rate limiter: minimum seconds between Overpass calls
@@ -2359,20 +2359,28 @@ def get_weather_by_coords():
         # label for these coordinates (searched-city flow).
         place_name = name_override or "Unknown Location"
         if not name_override:
-            _nominatim_throttle()
-            geocode_url = f"https://nominatim.openstreetmap.org/reverse?format=json&lat={lat}&lon={lon}&zoom=10"
-            geocode_response = requests.get(geocode_url, timeout=10, headers={"User-Agent": "ARVOS AI Assistant"})
-            if geocode_response.status_code == 200:
-                geocode_data = geocode_response.json()
-                address = geocode_data.get("address", {})
-                city = address.get("city", "") or address.get("town", "") or address.get("village", "") or address.get("county", "")
-                country = address.get("country", "")
-                if city and country:
-                    place_name = f"{city}, {country}"
-                elif city:
-                    place_name = city
-                elif country:
-                    place_name = country
+            try:
+                _nominatim_throttle()
+                geocode_url = f"https://nominatim.openstreetmap.org/reverse?format=json&lat={lat}&lon={lon}&zoom=10"
+                geocode_response = requests.get(geocode_url, timeout=15, headers={"User-Agent": "ARVOS AI Assistant/1.0"})
+                if geocode_response.status_code == 200:
+                    geocode_data = geocode_response.json()
+                    address = geocode_data.get("address", {})
+                    city = (address.get("city") or address.get("town") or
+                            address.get("village") or address.get("suburb") or
+                            address.get("county") or "")
+                    country = address.get("country") or ""
+                    if city and country:
+                        place_name = f"{city}, {country}"
+                    elif city:
+                        place_name = city
+                    elif country:
+                        place_name = country
+                    else:
+                        place_name = geocode_data.get("display_name", "").split(",")[0].strip() or "Unknown Location"
+            except Exception as geo_err:
+                logger.warning(f"Reverse geocode failed: {geo_err} — using coordinates as label")
+                place_name = f"{lat:.2f}°, {lon:.2f}°"
         
         # Step 2: Get real weather data from Open-Meteo Weather API.
         # timezone=auto makes Open-Meteo return the location's own IANA

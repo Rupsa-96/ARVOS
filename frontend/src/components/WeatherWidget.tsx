@@ -103,8 +103,10 @@ export function WeatherWidget({ addNotification }: WeatherWidgetProps) {
       const geoData = await geoResponse.json()
       const top = geoResponse.ok ? geoData.results?.[0] : null
       if (!top) {
-        addNotification(`No place found for "${q}"`)
+        // Geocode returned nothing — load weather for Kolkata as a safe default
+        addNotification(`No place found for "${q}" — showing Kolkata weather`)
         logActivity('weather', `Weather search: ${q}`, 'No matching place found', 'browser', 0, false)
+        await loadWeatherByCoords(22.5726, 88.3639, 'Kolkata, India')
         setLoading(false)
         return
       }
@@ -130,13 +132,13 @@ export function WeatherWidget({ addNotification }: WeatherWidgetProps) {
         },
         (error) => {
           console.error('Geolocation error:', error)
-          addNotification('Could not get your location, showing New York weather instead')
-          loadWeatherBySearch('New York')
+          addNotification('Could not get your location — showing Kolkata weather')
+          loadWeatherByCoords(22.5726, 88.3639, 'Kolkata, India')
         }
       )
     } else {
-      addNotification('Geolocation not supported, showing New York weather instead')
-      loadWeatherBySearch('New York')
+      addNotification('Geolocation not supported — showing Kolkata weather')
+      loadWeatherByCoords(22.5726, 88.3639, 'Kolkata, India')
     }
   }
 

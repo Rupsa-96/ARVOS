@@ -141,16 +141,6 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
   const launchApplication = useCallback(async (app: Application) => {
     if (launchingId) return
 
-    // On cloud deployment: open webUrl directly in browser without touching backend
-    if (isCloudDeploy && app.webUrl) {
-      window.open(app.webUrl, '_blank', 'noopener,noreferrer')
-      addNotification(`✅ ${app.name} opened in browser`)
-      setAppStatuses(prev => ({ ...prev, [app.id]: 'success' }))
-      setRecentApps(prev => [app.id, ...prev.filter(id => id !== app.id)].slice(0, 6))
-      setTimeout(() => setAppStatuses(prev => { const n = { ...prev }; delete n[app.id]; return n }), 4000)
-      return
-    }
-
     setLaunchingId(app.id)
     addNotification(`Launching ${app.name}…`)
     try {
@@ -161,7 +151,15 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
       })
       const data = await res.json()
 
-      // Backend on cloud: returned a web URL to open in browser
+      // Backend launched it successfully (Windows local mode)
+      if (res.ok && data.success && !data.desktop_only && !data.open_url) {
+        addNotification(`✅ ${app.name} launched successfully`)
+        setAppStatuses(prev => ({ ...prev, [app.id]: 'success' }))
+        setRecentApps(prev => [app.id, ...prev.filter(id => id !== app.id)].slice(0, 6))
+        return
+      }
+
+      // Backend returned a web URL (cloud mode resolved a web equivalent)
       if (data.open_url) {
         window.open(data.open_url, '_blank', 'noopener,noreferrer')
         addNotification(`✅ ${app.name} opened in browser`)
@@ -170,10 +168,19 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
         return
       }
 
-      // Backend says desktop-only — show info and offer download link
-      if (data.desktop_only) {
+      // Backend says desktop-only — try the app's own webUrl if it has one
+      if (data.desktop_only || res.status === 404) {
+        if (app.webUrl) {
+          window.open(app.webUrl, '_blank', 'noopener,noreferrer')
+          addNotification(`✅ ${app.name} opened as web app`)
+          setAppStatuses(prev => ({ ...prev, [app.id]: 'success' }))
+          setRecentApps(prev => [app.id, ...prev.filter(id => id !== app.id)].slice(0, 6))
+          return
+        }
+        // No web equivalent — show a helpful message
         addNotification(`ℹ️ ${app.name} is a desktop app. Run ARVOS locally on Windows to launch it.`)
         setAppStatuses(prev => ({ ...prev, [app.id]: 'not_found' }))
+        // Try to find a download link
         try {
           const sres = await fetch(`${API_BASE}/api/apps/search`, {
             method: 'POST',
@@ -189,38 +196,25 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
         return
       }
 
-      if (res.ok && data.success) {
-        addNotification(`✅ ${app.name} launched successfully`)
-        setAppStatuses(prev => ({ ...prev, [app.id]: 'success' }))
-        setRecentApps(prev => [app.id, ...prev.filter(id => id !== app.id)].slice(0, 6))
-      } else if (res.status === 404) {
-        addNotification(`❌ ${app.name} not found on this system`)
-        setAppStatuses(prev => ({ ...prev, [app.id]: 'not_found' }))
-        try {
-          const sres  = await fetch(`${API_BASE}/api/apps/search`, {
-            method: 'POST',
-            headers: authHeaders({ 'Content-Type': 'application/json' }),
-            body: JSON.stringify({ query: app.name }),
-          })
-          if (sres.ok) {
-            const sdata = await sres.json()
-            const miss = (sdata.results as SearchResult[]).find(r => !r.installed && r.official_url)
-            if (miss) setConfirmDownload(miss)
-          }
-        } catch { /* ignore */ }
-      } else {
-        addNotification(`❌ Failed to launch ${app.name}: ${data.error || 'Unknown error'}`)
-        setAppStatuses(prev => ({ ...prev, [app.id]: 'error' }))
-      }
-    } catch {
-      addNotification(`❌ Backend unreachable. Is the backend running?`)
+      // Other error
+      addNotification(`❌ Failed to launch ${app.name}: ${data.error || 'Unknown error'}`)
       setAppStatuses(prev => ({ ...prev, [app.id]: 'error' }))
-      logActivity('app', `Launch app: ${app.name}`, 'Backend unreachable', 'browser', 0, false)
+    } catch {
+      // Backend unreachable — if we have a webUrl, use it silently
+      if (app.webUrl) {
+        window.open(app.webUrl, '_blank', 'noopener,noreferrer')
+        addNotification(`✅ ${app.name} opened in browser (backend offline)`)
+        setAppStatuses(prev => ({ ...prev, [app.id]: 'success' }))
+      } else {
+        addNotification(`❌ Backend unreachable. Is the backend running?`)
+        setAppStatuses(prev => ({ ...prev, [app.id]: 'error' }))
+        logActivity('app', `Launch app: ${app.name}`, 'Backend unreachable', 'browser', 0, false)
+      }
     } finally {
       setLaunchingId(null)
       clearStatus(app.id)
     }
-  }, [launchingId, isCloudDeploy, addNotification])
+  }, [launchingId, addNotification])
 
   // ─── Launch (search result, already installed) ────────────────────────────
 
@@ -340,17 +334,6 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
       {/* ── Header + Search bar ─────────────────────────────────────────── */}
       <div className="glass-morphism p-5 rounded-xl">
         <h3 className="text-lg font-semibold mb-3 text-purple-300">Application Launcher</h3>
-
-        {/* Cloud-mode info banner */}
-        {isCloudDeploy && (
-          <div className="mb-3 px-3 py-2 rounded-lg bg-blue-500/10 border border-blue-500/30 flex items-start gap-2 text-xs text-blue-300">
-            <span className="mt-0.5 shrink-0">🌐</span>
-            <span>
-              Running in <strong>cloud mode</strong> — apps with a 🌐 icon open in your browser.
-              Apps marked 🖥️ require ARVOS running on your Windows PC.
-            </span>
-          </div>
-        )}
 
         {/* Main search row */}
         <div className="flex gap-2 mb-2">
