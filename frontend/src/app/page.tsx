@@ -73,15 +73,16 @@ export default function Home() {
     let cancelled = false
     const ping = async () => {
       try {
-        const r = await fetch(`${API_URL}/api/health`, { cache: 'no-store' })
+        const r = await fetch(`${API_URL}/api/health`)
         if (!cancelled) setBackendStatus(r.ok ? 'connected' : 'disconnected')
       } catch {
         if (!cancelled) setBackendStatus('disconnected')
       }
     }
-    ping()
+    // Small delay so the page finishes hydrating before the first ping
+    const initial = setTimeout(ping, 1500)
     const id = setInterval(ping, 30000)
-    return () => { cancelled = true; clearInterval(id) }
+    return () => { cancelled = true; clearTimeout(initial); clearInterval(id) }
   }, [])
 
   const { settings } = useSettings()
