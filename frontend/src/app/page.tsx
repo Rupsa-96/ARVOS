@@ -66,6 +66,23 @@ export default function Home() {
   const [expandedSection, setExpandedSection] = useState<string | null>(null)
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [authMode, setAuthMode]       = useState<'login' | 'signup' | 'face-enroll'>('login')
+  const [backendStatus, setBackendStatus] = useState<'connected'|'disconnected'|'connecting'>('connecting')
+
+  // Poll backend health every 30s — keeps Render free-tier awake and shows real status
+  useEffect(() => {
+    let cancelled = false
+    const ping = async () => {
+      try {
+        const r = await fetch(`${API_URL}/api/health`, { cache: 'no-store' })
+        if (!cancelled) setBackendStatus(r.ok ? 'connected' : 'disconnected')
+      } catch {
+        if (!cancelled) setBackendStatus('disconnected')
+      }
+    }
+    ping()
+    const id = setInterval(ping, 30000)
+    return () => { cancelled = true; clearInterval(id) }
+  }, [])
 
   const { settings } = useSettings()
 
@@ -94,7 +111,7 @@ export default function Home() {
         <Sidebar
           activeTab={activeTab} setActiveTab={setActiveTab}
           isOpen={sidebarOpen} onToggle={() => setSidebarOpen(v => !v)}
-          isMobile={isMobile} status="connected"
+          isMobile={isMobile} status={backendStatus}
         />
         <main className="flex-1 flex flex-col min-w-0">
           <Header activeTab={activeTab} onMenuClick={() => setSidebarOpen(v => !v)} isMobile={isMobile} onOpenAuth={openAuth} />
