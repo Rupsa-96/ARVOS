@@ -35,6 +35,8 @@ services:
         sync: false
       - key: STABILITY_API_KEY
         sync: false
+      - key: GROQ_API_KEY
+        sync: false
       # Set this AFTER the frontend is deployed (use the frontend's Render URL)
       - key: FRONTEND_URL
         sync: false

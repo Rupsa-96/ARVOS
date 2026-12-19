@@ -574,18 +574,58 @@ def call_cloud_stream(messages: list, endpoint: str, api_key: str, model: str = 
 
 
 # ── Completion dispatcher ──────────────────────────────────────
+# Groq fallback config — used when Ollama is unreachable and no cloud
+# endpoint is configured by the user. Set GROQ_API_KEY in env to enable.
+_GROQ_ENDPOINT = "https://api.groq.com/openai"
+_GROQ_API_KEY  = os.getenv("GROQ_API_KEY", "")
+_GROQ_MODEL    = "llama3-8b-8192"
+
+def _ollama_is_online() -> bool:
+    """Quick check — returns True if Ollama responds within 2 seconds."""
+    try:
+        r = requests.get("http://localhost:11434/api/tags", timeout=2)
+        return r.status_code == 200
+    except Exception:
+        return False
+
 def generate_completion_stream(messages: list, user_id: str = 'guest'):
     """
-    Dispatch to local Ollama or cloud LLM based on user settings.
-    Uses localProcessing flag and llmApiEndpoint to decide.
+    Dispatch to local Ollama, user-configured cloud LLM, or Groq fallback.
+
+    Priority order:
+    1. If the user explicitly configured a cloud endpoint → use that.
+    2. If localProcessing=True and Ollama is online → use Ollama.
+    3. If Ollama is offline and GROQ_API_KEY is set → auto-fall back to Groq.
+    4. If nothing is available → yield an informative error message.
     """
     s = get_settings(user_id)
     model = s.get('llmModel', 'phi3:mini') or 'phi3:mini'
-    use_local = s.get('localProcessing', True) or not s.get('llmApiEndpoint', '').strip()
-    if use_local:
+    user_endpoint = s.get('llmApiEndpoint', '').strip()
+    user_api_key  = s.get('llmApiKey', '').strip()
+    use_local     = s.get('localProcessing', True)
+
+    # 1. User has explicitly set a cloud endpoint
+    if user_endpoint and user_api_key:
+        return call_cloud_stream(messages, user_endpoint, user_api_key, model)
+
+    # 2. Local processing preferred and Ollama is up
+    if use_local and _ollama_is_online():
         return call_ollama_stream(messages, model=model)
-    else:
-        return call_cloud_stream(messages, s['llmApiEndpoint'], s.get('llmApiKey', ''), model)
+
+    # 3. Ollama offline — fall back to Groq if key is configured
+    if _GROQ_API_KEY:
+        logger.info("[ARVOS] Ollama offline — falling back to Groq (%s)", _GROQ_MODEL)
+        return call_cloud_stream(messages, _GROQ_ENDPOINT, _GROQ_API_KEY, _GROQ_MODEL)
+
+    # 4. Nothing available
+    def _no_llm():
+        yield (
+            "⚠️ No AI backend is available. "
+            "Ollama is offline and no cloud LLM is configured. "
+            "Please either start Ollama locally or add a GROQ_API_KEY / "
+            "configure an LLM endpoint in Settings."
+        )
+    return _no_llm()
 
 
 # ── Analytics gating ───────────────────────────────────────────
