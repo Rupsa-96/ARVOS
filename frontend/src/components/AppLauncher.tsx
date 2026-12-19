@@ -38,8 +38,6 @@ interface Application {
   description: string
   isUWP?: boolean
   color: string
-  webUrl?: string        // direct web URL — used on cloud deployments
-  desktopOnly?: boolean  // true = no web equivalent, Windows-only
 }
 
 interface SearchResult {
@@ -82,41 +80,39 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
 
   const searchInputRef = useRef<HTMLInputElement>(null)
 
-  // Detect cloud deployment: if the API is not localhost, we're on a remote server
-  const isCloudDeploy = !API_BASE.includes('localhost') && !API_BASE.includes('127.0.0.1')
 
   // ─── App catalogue (grid) ──────────────────────────────────────────────────
 
   const applications: Application[] = [
-    // System — desktop-only on cloud
-    { id: 'cmd',        name: 'Command Prompt', icon: Cog6ToothIcon,            category: 'system',        launchName: 'cmd',      description: 'Windows command line',   color: 'text-gray-400',   desktopOnly: true },
-    { id: 'calculator', name: 'Calculator',      icon: CalculatorIcon,           category: 'system',        launchName: 'calc',     description: 'Perform calculations',   color: 'text-blue-400',   webUrl: 'https://www.google.com/search?q=calculator' },
-    { id: 'explorer',   name: 'File Explorer',   icon: FolderIcon,               category: 'system',        launchName: 'explorer', description: 'Browse files',           color: 'text-yellow-400', desktopOnly: true },
+    // System
+    { id: 'cmd',        name: 'Command Prompt', icon: Cog6ToothIcon,            category: 'system',        launchName: 'cmd',      description: 'Windows command line',   color: 'text-gray-400' },
+    { id: 'calculator', name: 'Calculator',      icon: CalculatorIcon,           category: 'system',        launchName: 'calc',     description: 'Perform calculations',   color: 'text-blue-400' },
+    { id: 'explorer',   name: 'File Explorer',   icon: FolderIcon,               category: 'system',        launchName: 'explorer', description: 'Browse files',           color: 'text-yellow-400' },
     // Communication
-    { id: 'discord',    name: 'Discord',          icon: ChatBubbleLeftRightIcon,  category: 'communication', launchName: 'discord',  description: 'Voice and text chat',    color: 'text-purple-400', webUrl: 'https://discord.com/app' },
-    { id: 'zoom',       name: 'Zoom',             icon: VideoCameraIcon,          category: 'communication', launchName: 'zoom',     description: 'Video conferencing',     color: 'text-blue-400',   webUrl: 'https://zoom.us/join' },
-    { id: 'whatsapp',   name: 'WhatsApp',         icon: ChatBubbleLeftRightIcon,  category: 'communication', launchName: 'whatsapp', description: 'Messaging app',          color: 'text-green-400',  webUrl: 'https://web.whatsapp.com' },
+    { id: 'discord',    name: 'Discord',          icon: ChatBubbleLeftRightIcon,  category: 'communication', launchName: 'discord',  description: 'Voice and text chat',    color: 'text-purple-400' },
+    { id: 'zoom',       name: 'Zoom',             icon: VideoCameraIcon,          category: 'communication', launchName: 'zoom',     description: 'Video conferencing',     color: 'text-blue-400' },
+    { id: 'whatsapp',   name: 'WhatsApp',         icon: ChatBubbleLeftRightIcon,  category: 'communication', launchName: 'whatsapp', description: 'Messaging app',          color: 'text-green-400' },
     // Gaming
-    { id: 'steam',      name: 'Steam',            icon: FireIcon,                 category: 'gaming',        launchName: 'steam',    description: 'Gaming platform',        color: 'text-blue-500',   webUrl: 'https://store.steampowered.com' },
-    { id: 'epic',       name: 'Epic Games',       icon: CpuChipIcon,              category: 'gaming',        launchName: 'epic',     description: 'Game launcher',          color: 'text-purple-500', webUrl: 'https://store.epicgames.com' },
-    { id: 'ea',         name: 'EA App',           icon: FireIcon,                 category: 'gaming',        launchName: 'ea',       description: 'EA games platform',      color: 'text-orange-500', webUrl: 'https://www.ea.com' },
-    { id: 'xbox',       name: 'Xbox',             icon: CpuChipIcon,              category: 'gaming',        launchName: 'xbox',     description: 'Xbox app', isUWP: true,  color: 'text-green-500',  webUrl: 'https://www.xbox.com' },
+    { id: 'steam',      name: 'Steam',            icon: FireIcon,                 category: 'gaming',        launchName: 'steam',    description: 'Gaming platform',        color: 'text-blue-500' },
+    { id: 'epic',       name: 'Epic Games',       icon: CpuChipIcon,              category: 'gaming',        launchName: 'epic',     description: 'Game launcher',          color: 'text-purple-500' },
+    { id: 'ea',         name: 'EA App',           icon: FireIcon,                 category: 'gaming',        launchName: 'ea',       description: 'EA games platform',      color: 'text-orange-500' },
+    { id: 'xbox',       name: 'Xbox',             icon: CpuChipIcon,              category: 'gaming',        launchName: 'xbox',     description: 'Xbox app',   isUWP: true, color: 'text-green-500' },
     // Development
-    { id: 'vscode',     name: 'VS Code',          icon: CpuChipIcon,              category: 'development',   launchName: 'vscode',   description: 'Code editor',            color: 'text-blue-500',   webUrl: 'https://vscode.dev' },
-    { id: 'pycharm',    name: 'PyCharm',          icon: CpuChipIcon,              category: 'development',   launchName: 'pycharm',  description: 'Python IDE',             color: 'text-green-500',  desktopOnly: true },
+    { id: 'vscode',     name: 'VS Code',          icon: CpuChipIcon,              category: 'development',   launchName: 'vscode',   description: 'Code editor',            color: 'text-blue-500' },
+    { id: 'pycharm',    name: 'PyCharm',          icon: CpuChipIcon,              category: 'development',   launchName: 'pycharm',  description: 'Python IDE',             color: 'text-green-500' },
     // Media
-    { id: 'vlc',        name: 'VLC',              icon: VideoCameraIcon,          category: 'media',         launchName: 'vlc',      description: 'Media player',           color: 'text-orange-400', desktopOnly: true },
-    { id: 'audacity',   name: 'Audacity',         icon: MusicalNoteIcon,          category: 'media',         launchName: 'audacity', description: 'Audio editor',           color: 'text-blue-600',   desktopOnly: true },
-    { id: 'spotify',    name: 'Spotify',          icon: MusicalNoteIcon,          category: 'media',         launchName: 'spotify',  description: 'Music streaming',        color: 'text-green-400',  webUrl: 'https://open.spotify.com' },
-    { id: 'davinci',    name: 'DaVinci Resolve',  icon: VideoCameraIcon,          category: 'media',         launchName: 'davinci',  description: 'Video editing',          color: 'text-purple-600', desktopOnly: true },
+    { id: 'vlc',        name: 'VLC',              icon: VideoCameraIcon,          category: 'media',         launchName: 'vlc',      description: 'Media player',           color: 'text-orange-400' },
+    { id: 'audacity',   name: 'Audacity',         icon: MusicalNoteIcon,          category: 'media',         launchName: 'audacity', description: 'Audio editor',           color: 'text-blue-600' },
+    { id: 'spotify',    name: 'Spotify',          icon: MusicalNoteIcon,          category: 'media',         launchName: 'spotify',  description: 'Music streaming',        color: 'text-green-400' },
+    { id: 'davinci',    name: 'DaVinci Resolve',  icon: VideoCameraIcon,          category: 'media',         launchName: 'davinci',  description: 'Video editing',          color: 'text-purple-600' },
     // Productivity
-    { id: 'chrome',     name: 'Chrome',           icon: GlobeAltIcon,             category: 'productivity',  launchName: 'chrome',   description: 'Web browser',            color: 'text-red-500',    webUrl: 'https://www.google.com' },
-    { id: 'edge',       name: 'Edge',             icon: GlobeAltIcon,             category: 'productivity',  launchName: 'edge',     description: 'Web browser',            color: 'text-blue-600',   webUrl: 'https://www.bing.com' },
+    { id: 'chrome',     name: 'Chrome',           icon: GlobeAltIcon,             category: 'productivity',  launchName: 'chrome',   description: 'Web browser',            color: 'text-red-500' },
+    { id: 'edge',       name: 'Edge',             icon: GlobeAltIcon,             category: 'productivity',  launchName: 'edge',     description: 'Web browser',            color: 'text-blue-600' },
     // Windows Store
-    { id: 'photos',     name: 'Photos',           icon: CameraIcon,               category: 'windows-store', launchName: 'photos',   description: 'Photo viewer', isUWP: true, color: 'text-blue-400', desktopOnly: true },
-    { id: 'camera',     name: 'Camera',           icon: CameraIcon,               category: 'windows-store', launchName: 'camera',   description: 'Camera app',   isUWP: true, color: 'text-purple-400', desktopOnly: true },
-    { id: 'clock',      name: 'Clock',            icon: ClockIcon,                category: 'windows-store', launchName: 'clock',    description: 'Clock & alarms', isUWP: true, color: 'text-green-400', webUrl: 'https://time.is' },
-    { id: 'store',      name: 'MS Store',         icon: CubeIcon,                 category: 'windows-store', launchName: 'store',    description: 'Windows Store', isUWP: true, color: 'text-blue-500', desktopOnly: true },
+    { id: 'photos',     name: 'Photos',           icon: CameraIcon,               category: 'windows-store', launchName: 'photos',   description: 'Photo viewer', isUWP: true, color: 'text-blue-400' },
+    { id: 'camera',     name: 'Camera',           icon: CameraIcon,               category: 'windows-store', launchName: 'camera',   description: 'Camera app',   isUWP: true, color: 'text-purple-400' },
+    { id: 'clock',      name: 'Clock',            icon: ClockIcon,                category: 'windows-store', launchName: 'clock',    description: 'Clock & alarms', isUWP: true, color: 'text-green-400' },
+    { id: 'store',      name: 'MS Store',         icon: CubeIcon,                 category: 'windows-store', launchName: 'store',    description: 'Windows Store', isUWP: true, color: 'text-blue-500' },
   ]
 
   const categories = [
@@ -140,7 +136,6 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
 
   const launchApplication = useCallback(async (app: Application) => {
     if (launchingId) return
-
     setLaunchingId(app.id)
     addNotification(`Launching ${app.name}…`)
     try {
@@ -150,66 +145,34 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
         body: JSON.stringify({ name: app.launchName }),
       })
       const data = await res.json()
-
-      // Backend launched it successfully (Windows local mode)
-      if (res.ok && data.success && !data.desktop_only && !data.open_url) {
+      if (res.ok && data.success) {
         addNotification(`✅ ${app.name} launched successfully`)
         setAppStatuses(prev => ({ ...prev, [app.id]: 'success' }))
         setRecentApps(prev => [app.id, ...prev.filter(id => id !== app.id)].slice(0, 6))
-        return
-      }
-
-      // Backend returned a web URL (cloud mode resolved a web equivalent)
-      if (data.open_url) {
-        window.open(data.open_url, '_blank', 'noopener,noreferrer')
-        addNotification(`✅ ${app.name} opened in browser`)
-        setAppStatuses(prev => ({ ...prev, [app.id]: 'success' }))
-        setRecentApps(prev => [app.id, ...prev.filter(id => id !== app.id)].slice(0, 6))
-        return
-      }
-
-      // Backend says desktop-only — try the app's own webUrl if it has one
-      if (data.desktop_only || res.status === 404) {
-        if (app.webUrl) {
-          window.open(app.webUrl, '_blank', 'noopener,noreferrer')
-          addNotification(`✅ ${app.name} opened as web app`)
-          setAppStatuses(prev => ({ ...prev, [app.id]: 'success' }))
-          setRecentApps(prev => [app.id, ...prev.filter(id => id !== app.id)].slice(0, 6))
-          return
-        }
-        // No web equivalent — show a helpful message
-        addNotification(`ℹ️ ${app.name} is a desktop app. Run ARVOS locally on Windows to launch it.`)
+      } else if (res.status === 404) {
+        addNotification(`❌ ${app.name} not found on this system`)
         setAppStatuses(prev => ({ ...prev, [app.id]: 'not_found' }))
-        // Try to find a download link
+        // Not installed — find the official download source and offer it
         try {
-          const sres = await fetch(`${API_BASE}/api/apps/search`, {
+          const sres  = await fetch(`${API_BASE}/api/apps/search`, {
             method: 'POST',
             headers: authHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ query: app.name }),
           })
           if (sres.ok) {
             const sdata = await sres.json()
-            const miss = (sdata.results as SearchResult[]).find(r => r.official_url)
+            const miss = (sdata.results as SearchResult[]).find(r => !r.installed && r.official_url)
             if (miss) setConfirmDownload(miss)
           }
-        } catch { /* ignore */ }
-        return
-      }
-
-      // Other error
-      addNotification(`❌ Failed to launch ${app.name}: ${data.error || 'Unknown error'}`)
-      setAppStatuses(prev => ({ ...prev, [app.id]: 'error' }))
-    } catch {
-      // Backend unreachable — if we have a webUrl, use it silently
-      if (app.webUrl) {
-        window.open(app.webUrl, '_blank', 'noopener,noreferrer')
-        addNotification(`✅ ${app.name} opened in browser (backend offline)`)
-        setAppStatuses(prev => ({ ...prev, [app.id]: 'success' }))
+        } catch { /* backend unreachable — already reported above */ }
       } else {
-        addNotification(`❌ Backend unreachable. Is the backend running?`)
+        addNotification(`❌ Failed to launch ${app.name}: ${data.error || 'Unknown error'}`)
         setAppStatuses(prev => ({ ...prev, [app.id]: 'error' }))
-        logActivity('app', `Launch app: ${app.name}`, 'Backend unreachable', 'browser', 0, false)
       }
+    } catch {
+      addNotification(`❌ Backend unreachable. Is the backend running?`)
+      setAppStatuses(prev => ({ ...prev, [app.id]: 'error' }))
+      logActivity('app', `Launch app: ${app.name}`, 'Backend unreachable', 'browser', 0, false)
     } finally {
       setLaunchingId(null)
       clearStatus(app.id)
@@ -229,13 +192,7 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
         body: JSON.stringify({ name: result.launch_key }),
       })
       const data = await res.json()
-      // Cloud: open web equivalent in browser
-      if (data.open_url) {
-        window.open(data.open_url, '_blank', 'noopener,noreferrer')
-        addNotification(`✅ ${result.name} opened in browser`)
-      } else if (data.desktop_only) {
-        addNotification(`ℹ️ ${result.name} requires running ARVOS on your Windows PC`)
-      } else if (res.ok && data.success) {
+      if (res.ok && data.success) {
         addNotification(`✅ ${result.name} launched successfully`)
       } else if (res.status === 404) {
         addNotification(`❌ ${result.name} not found on this system`)
@@ -619,9 +576,7 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
                       : <Icon className={`w-6 h-6 ${app.color}`} />}
                   </div>
                   <span className="text-xs text-white text-center leading-tight">{app.name}</span>
-                  {isCloudDeploy && app.webUrl && <span className="text-[9px] text-blue-400">🌐 Web</span>}
-                  {isCloudDeploy && app.desktopOnly && <span className="text-[9px] text-slate-500">🖥️ Desktop</span>}
-                  {!isCloudDeploy && app.isUWP && <span className="text-[9px] text-slate-500">Store</span>}
+                  {app.isUWP && <span className="text-[9px] text-slate-500">Store</span>}
                   {getStatusIcon(app.id)}
                 </motion.button>
               )
