@@ -61,24 +61,22 @@ export function WeatherWidget({ addNotification }: WeatherWidgetProps) {
   const loadWeatherByCoords = async (lat: number, lon: number, name?: string) => {
     setLoading(true)
     try {
-      addNotification('Fetching real weather data...')
       const params = new URLSearchParams({ lat: String(lat), lon: String(lon) })
       if (name) params.set('name', name)
-      const response = await fetch(`${API_URL}/api/weather/coords?${params}`, { headers: authHeaders() })
+      // Weather endpoint is public — no auth headers needed, avoids CORS preflight
+      const response = await fetch(`${API_URL}/api/weather/coords?${params}`)
       const data = await response.json()
 
       if (response.ok) {
         setCurrentWeather(data)
         setForecast(data.forecast || [])
-        addNotification(`Weather data loaded for ${data.location}`)
+        addNotification(`Weather loaded: ${data.location}`)
       } else {
-        addNotification(`Error fetching weather: ${data.error}`)
-        logActivity('weather', `Weather check: ${name || `location (${lat.toFixed(2)}, ${lon.toFixed(2)})`}`, data.error || `HTTP ${response.status}`, 'browser', 0, false)
+        addNotification(`Weather error: ${data.error || 'Unknown error'}`)
       }
     } catch (error) {
       console.error('Weather API error:', error)
       addNotification('Could not connect to weather service')
-      logActivity('weather', `Weather check: ${name || `location (${lat.toFixed(2)}, ${lon.toFixed(2)})`}`, 'Backend unreachable', 'browser', 0, false)
     } finally {
       setLoading(false)
     }
@@ -103,9 +101,7 @@ export function WeatherWidget({ addNotification }: WeatherWidgetProps) {
       const geoData = await geoResponse.json()
       const top = geoResponse.ok ? geoData.results?.[0] : null
       if (!top) {
-        // Geocode returned nothing — load weather for Kolkata as a safe default
         addNotification(`No place found for "${q}" — showing Kolkata weather`)
-        logActivity('weather', `Weather search: ${q}`, 'No matching place found', 'browser', 0, false)
         await loadWeatherByCoords(22.5726, 88.3639, 'Kolkata, India')
         setLoading(false)
         return
@@ -114,7 +110,6 @@ export function WeatherWidget({ addNotification }: WeatherWidgetProps) {
     } catch (error) {
       console.error('Weather search error:', error)
       addNotification('Could not connect to weather service')
-      logActivity('weather', `Weather search: ${q}`, 'Backend unreachable', 'browser', 0, false)
       setLoading(false)
     }
   }
@@ -143,22 +138,46 @@ export function WeatherWidget({ addNotification }: WeatherWidgetProps) {
   }
 
   useEffect(() => {
-    // Default view: the user's current location. A saved GPS fix from the
-    // navigation panel is preferred over a fresh browser prompt.
-    try {
-      const raw = localStorage.getItem('arvos_home_location')
-      if (raw) {
-        const h = JSON.parse(raw)
-        if (Number.isFinite(h?.lat) && Number.isFinite(h?.lon)) {
-          const loc = { lat: h.lat, lon: h.lon }
-          setUserLocation(loc)
-          userLocationRef.current = loc
-          loadWeatherByCoords(h.lat, h.lon, h.label || undefined)
-          return
+    // Load weather on mount — prefer saved home location, then GPS, then Kolkata default
+    const init = async () => {
+      // 1. Try saved home location from localStorage
+      try {
+        const raw = localStorage.getItem('arvos_home_location')
+        if (raw) {
+          const h = JSON.parse(raw)
+          if (Number.isFinite(h?.lat) && Number.isFinite(h?.lon)) {
+            const loc = { lat: h.lat, lon: h.lon }
+            setUserLocation(loc)
+            userLocationRef.current = loc
+            await loadWeatherByCoords(h.lat, h.lon, h.label || undefined)
+            return
+          }
         }
+      } catch { /* corrupt saved location — fall through */ }
+
+      // 2. Try browser GPS
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          async (position) => {
+            const { latitude, longitude } = position.coords
+            const loc = { lat: latitude, lon: longitude }
+            setUserLocation(loc)
+            userLocationRef.current = loc
+            await loadWeatherByCoords(latitude, longitude)
+          },
+          async () => {
+            // GPS denied — fall back to Kolkata
+            await loadWeatherByCoords(22.5726, 88.3639, 'Kolkata, India')
+          },
+          { timeout: 8000, maximumAge: 300000 }
+        )
+      } else {
+        // No geolocation API — fall back to Kolkata
+        await loadWeatherByCoords(22.5726, 88.3639, 'Kolkata, India')
       }
-    } catch { /* corrupt pin — fall through to GPS */ }
-    loadCurrentLocationWeather()
+    }
+    init()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const searchWeather = () => {
