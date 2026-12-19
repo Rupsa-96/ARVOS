@@ -141,22 +141,14 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
   const launchApplication = useCallback(async (app: Application) => {
     if (launchingId) return
 
-    // On cloud deployment: open webUrl directly in browser, skip backend for desktop-only apps
-    if (isCloudDeploy) {
-      if (app.webUrl) {
-        window.open(app.webUrl, '_blank', 'noopener,noreferrer')
-        addNotification(`✅ ${app.name} opened in browser`)
-        setAppStatuses(prev => ({ ...prev, [app.id]: 'success' }))
-        setRecentApps(prev => [app.id, ...prev.filter(id => id !== app.id)].slice(0, 6))
-        setTimeout(() => setAppStatuses(prev => { const n = { ...prev }; delete n[app.id]; return n }), 4000)
-        return
-      }
-      if (app.desktopOnly) {
-        addNotification(`ℹ️ ${app.name} is a desktop app — install ARVOS locally on Windows to launch it`)
-        setAppStatuses(prev => ({ ...prev, [app.id]: 'not_found' }))
-        setTimeout(() => setAppStatuses(prev => { const n = { ...prev }; delete n[app.id]; return n }), 4000)
-        return
-      }
+    // On cloud deployment: open webUrl directly in browser without touching backend
+    if (isCloudDeploy && app.webUrl) {
+      window.open(app.webUrl, '_blank', 'noopener,noreferrer')
+      addNotification(`✅ ${app.name} opened in browser`)
+      setAppStatuses(prev => ({ ...prev, [app.id]: 'success' }))
+      setRecentApps(prev => [app.id, ...prev.filter(id => id !== app.id)].slice(0, 6))
+      setTimeout(() => setAppStatuses(prev => { const n = { ...prev }; delete n[app.id]; return n }), 4000)
+      return
     }
 
     setLaunchingId(app.id)
@@ -169,7 +161,7 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
       })
       const data = await res.json()
 
-      // Cloud/Linux backend: open web equivalent in browser
+      // Backend on cloud: returned a web URL to open in browser
       if (data.open_url) {
         window.open(data.open_url, '_blank', 'noopener,noreferrer')
         addNotification(`✅ ${app.name} opened in browser`)
@@ -178,11 +170,10 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
         return
       }
 
-      // Desktop-only app on a cloud deployment
+      // Backend says desktop-only — show info and offer download link
       if (data.desktop_only) {
-        addNotification(`ℹ️ ${app.name} can only be launched when ARVOS runs on your Windows PC`)
+        addNotification(`ℹ️ ${app.name} is a desktop app. Run ARVOS locally on Windows to launch it.`)
         setAppStatuses(prev => ({ ...prev, [app.id]: 'not_found' }))
-        // Still try to find a download/web link
         try {
           const sres = await fetch(`${API_BASE}/api/apps/search`, {
             method: 'POST',
@@ -216,7 +207,7 @@ export function AppLauncher({ addNotification }: AppLauncherProps) {
             const miss = (sdata.results as SearchResult[]).find(r => !r.installed && r.official_url)
             if (miss) setConfirmDownload(miss)
           }
-        } catch { /* backend unreachable */ }
+        } catch { /* ignore */ }
       } else {
         addNotification(`❌ Failed to launch ${app.name}: ${data.error || 'Unknown error'}`)
         setAppStatuses(prev => ({ ...prev, [app.id]: 'error' }))

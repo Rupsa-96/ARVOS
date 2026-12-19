@@ -564,6 +564,7 @@ function VoiceAssistantPage({ addNotification }: { addNotification: (msg: string
       const text = (e.accumulated + ' ' + interimRef.current).trim()
       if (!text) return
       e.accumulated = ''
+      e.isSpeech = false
       setTranscript(text); setInterimText('')
       toast.success(`You: "${text.length > 55 ? text.slice(0,55)+'…' : text}"`, { duration:2500 })
       callAPI(text)
@@ -588,14 +589,17 @@ function VoiceAssistantPage({ addNotification }: { addNotification: (msg: string
 
       const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
       if (!SR) {
-        toast.error('Use Chrome or Edge for voice recognition.')
+        toast.error('Voice recognition requires Chrome or Edge browser.')
         e.active = false; setVs('idle'); return
       }
 
       if (e.rec) { try { e.rec.abort() } catch {} e.rec = null }
 
       const rec = new SR()
-      rec.continuous      = true   // keep running — VAD decides when to submit
+      // Use continuous:false — far more reliable on HTTPS deployed sites.
+      // Chrome's speech server often silently drops results with continuous:true.
+      // We restart manually after each result via onend.
+      rec.continuous      = false
       rec.interimResults  = true
       rec.lang            = 'en-US'
       rec.maxAlternatives = 1
@@ -603,7 +607,7 @@ function VoiceAssistantPage({ addNotification }: { addNotification: (msg: string
       rec.onstart = () => {
         e.restarts = 0
         setVs('listening')
-        startVAD()
+        // VAD is already running (started in toggleMic); no need to call startVAD again
       }
 
       rec.onresult = (ev: any) => {
@@ -616,51 +620,59 @@ function VoiceAssistantPage({ addNotification }: { addNotification: (msg: string
         if (final) {
           e.accumulated += ' ' + final.trim()
           setTranscript(e.accumulated.trim()); setInterimText('')
-          // Immediate-submit commands (don't wait for VAD silence)
+          // Immediate-submit commands
           if (/^(stop|stop listening|goodbye|bye)$/i.test(final.trim())) {
-            stopMicFn(); return
+            // Stop the mic via the engine ref directly (stopMicFn is declared after this useEffect)
+            e.active = false; e.restarts = 0; e.accumulated = ''
+            if (e.restartTimer) { clearTimeout(e.restartTimer); e.restartTimer = null }
+            if (e.rec) { try { e.rec.abort() } catch {} e.rec = null }
+            setVs('idle'); setInterimText('')
+            toast('Mic off', { icon:'🎙️' })
+            return
           }
         }
       }
 
       rec.onerror = (ev: any) => {
         const err: string = ev.error
-        if (err === 'aborted') return  // normal when we abort() it ourselves
-        if (err === 'no-speech') {
-          // Chrome fires this after ~8s silence — just restart silently
-          return
-        }
+        if (err === 'aborted' || err === 'no-speech') return
         if (err === 'not-allowed' || err === 'service-not-allowed') {
           toast.error('Microphone access denied — click the 🔒 icon in your address bar and allow microphone.')
           e.active = false; setVs('idle'); stopVAD(); return
         }
         if (err === 'network') {
-          // Chrome's speech service needs internet access to Google's servers
-          toast.error('Speech recognition needs internet access to Google\'s servers. Make sure you\'re online and not blocking speech.googleapis.com.')
+          toast.error('Speech recognition error: network. Make sure you are online (Chrome sends audio to Google servers).')
           e.active = false; setVs('idle'); stopVAD(); return
         }
         if (err === 'audio-capture') {
-          toast.error('No microphone found. Please connect a microphone and try again.')
+          toast.error('No microphone detected. Connect a microphone and try again.')
           e.active = false; setVs('idle'); stopVAD(); return
         }
-        if (err === 'language-not-supported') {
-          toast.error('Speech recognition language not supported. Try switching to English.')
-          e.active = false; setVs('idle'); stopVAD(); return
-        }
-        // Any other error — show it so user knows what's happening
         toast.error(`Speech recognition error: ${err}. Try refreshing the page.`)
         console.warn('rec.onerror:', err)
       }
 
       rec.onend = () => {
+        // continuous:false — onend fires after each utterance. Restart immediately.
         if (!e.active || e.processing || e.speaking) return
+
+        // Commit any accumulated text then restart
+        if (e.accumulated.trim()) {
+          if (!e.silenceTimer) {
+            e.silenceTimer = setTimeout(() => {
+              e.silenceTimer = null
+              onSilenceRef.current()
+            }, 400)
+          }
+        }
+
         e.restarts++
         if (e.restartTimer) clearTimeout(e.restartTimer)
-        e.restartTimer = setTimeout(() => startRecFnRef.current(), 250)
+        e.restartTimer = setTimeout(() => startRecFnRef.current(), 300)
       }
 
       e.rec = rec
-      try { rec.start() } catch (err) {
+      try { rec.start() } catch {
         e.restarts++
         e.restartTimer = setTimeout(() => startRecFnRef.current(), 400)
       }
@@ -695,13 +707,14 @@ function VoiceAssistantPage({ addNotification }: { addNotification: (msg: string
     e.active = true; e.restarts = 0; e.accumulated = ''
     setTranscript(''); setInterimText(''); setResponse(''); setSources([])
     setVs('listening')
-    // Start VAD immediately so audio animation responds right away,
-    // then start speech recognition (which also calls startVAD on onstart)
+    // Start VAD first so audio animation is live immediately
     startVAD()
     if (voiceRecognition) {
       startRecFn()
+    } else {
+      toast('Voice recognition disabled in settings — enable it in Settings to speak', { icon:'ℹ️', duration:3000 })
     }
-    toast('Listening — speak naturally, pause to submit', { icon:'🎙️', duration:2500 })
+    toast('Listening — speak naturally', { icon:'🎙️', duration:2500 })
   }, [stopMicFn, startRecFn, voiceEnabled, voiceRecognition, addNotification])
 
   const isListening  = vs === 'listening'
